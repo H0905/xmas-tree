@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#16265c" />
-<title>我们的圣诞树</title>
+<title>一起种圣诞树（蛋挞特供版）</title>
 <style>
   :root{
     --cream:#FBF3E2;
@@ -594,6 +594,7 @@
     TREE_TITLE: "一起种圣诞树",
     TREE_SUBTITLE: "蛋挞大王 · 特供版",
     REVEAL_TEXT: "平安夜 20:00 拆信",
+    TITLE_BAR: "一起种圣诞树（蛋挞特供版）",
     OWNER_NAME: "蛋挞",
     LOCAL_OWNER_PASSCODE: "merry"
   };
@@ -821,7 +822,7 @@
     $("#topper").textContent = state.cfg.topper;
     $("#treeTitle").textContent = state.cfg.title || CONFIG.TREE_TITLE;
     $("#treeSub").textContent = CONFIG.TREE_SUBTITLE;
-    document.title = state.cfg.title || CONFIG.TREE_TITLE;
+    document.title = CONFIG.TITLE_BAR;
   }
 
   /* =========================================================
