@@ -310,6 +310,11 @@
   .view .meta{margin-top:14px;font-size:11.5px;color:var(--ink-2);display:flex;gap:8px;justify-content:center;align-items:center}
   .chip{font-size:10.5px;padding:2px 8px;border-radius:999px;background:#F1E6CE;color:#8a7350}
   .chip.priv{background:#FDE8E4;color:#C04434}
+  .v-actions{display:grid;gap:8px;margin-top:14px}
+  .ghost-btn{padding:12px;border-radius:999px;border:1px solid #E2D3B4;background:#fff;color:#6b5a41;font-size:13.5px;font-weight:600;cursor:pointer}
+  .ghost-btn:active{transform:scale(.99)}
+  .msg.locked{color:#a08a63}
+  .orn.is-hidden{opacity:.32;filter:grayscale(1)}
 
   /* 列表 */
   .list{margin-top:6px;display:grid;gap:9px}
@@ -428,7 +433,7 @@
   <p class="subtitle" id="treeSub">蛋挞大王 · 特供版</p>
   <h1 class="title" id="treeTitle">一起种圣诞树</h1>
   <div class="badge" id="countdown">平安夜 20:00 拆信</div>
-  <button class="code-link" id="btnInvite2" type="button">邀请朋友来挂祝福 ›</button>
+  <button class="code-link owner-only" id="btnInvite2" type="button">邀请朋友来挂祝福 ›</button>
 
   <button class="write-pill owner-only" id="btnWrite" type="button">✉ 写给自己</button>
 
@@ -443,10 +448,10 @@
 </main>
 
 <div class="cta-bar">
-  <p class="tip" id="tipText">邀请朋友挂祝福，平安夜一起拆开<button class="owner-entry" id="btnOwnerEntry" type="button">树主入口</button></p>
+  <p class="tip" id="tipText">留下一句祝福，平安夜一起拆开<button class="owner-entry" id="btnOwnerEntry" type="button">树主入口</button></p>
   <div class="cta">
     <button class="btn light" id="btnGive" type="button">给好友挂祝福</button>
-    <button class="btn red" id="btnInvite" type="button">邀请朋友挂祝福</button>
+    <button class="btn red owner-only" id="btnInvite" type="button">邀请朋友挂祝福</button>
   </div>
 </div>
 
@@ -454,7 +459,7 @@
   <button class="side-btn owner-only" id="btnDress" type="button"><b>🪄</b><span>装扮</span></button>
   <button class="side-btn" id="btnShot" type="button"><b>📷</b><span>截图</span></button>
 </div>
-<button class="inbox" id="btnInbox" type="button" aria-label="祝福信箱">✉</button>
+<button class="inbox owner-only" id="btnInbox" type="button" aria-label="祝福信箱">✉</button>
 
 <!-- ============ 装扮 ============ -->
 <div class="overlay" id="ovDress">
@@ -539,6 +544,7 @@
     <div class="sub" id="vOrn"></div>
     <p class="msg" id="vMsg"></p>
     <div class="meta"><span id="vTime"></span><span class="chip" id="vChip">公开</span></div>
+    <div class="v-actions" id="vActions"></div>
   </div>
 </div>
 
@@ -588,6 +594,7 @@
     TREE_TITLE: "一起种圣诞树",
     TREE_SUBTITLE: "蛋挞大王 · 特供版",
     REVEAL_TEXT: "平安夜 20:00 拆信",
+    OWNER_NAME: "蛋挞",
     LOCAL_OWNER_PASSCODE: "merry"
   };
 
@@ -648,7 +655,6 @@
     "圣诞快乐，我的朋友。"
   ];
 
-  /* 树的层 */
   var TIERS = [
     { top: 92,  bot: 196, w: 78 },
     { top: 162, bot: 282, w: 112 },
@@ -657,7 +663,6 @@
     { top: 424, bot: 556, w: 198 }
   ];
 
-  /* 装饰挂点（400x620 坐标系） */
   var SLOTS = [
     [200,118],[176,152],[224,152],
     [156,196],[200,206],[244,196],
@@ -675,6 +680,8 @@
     current: [],
     unlocked: false,
     pass: "",
+    mine: null,
+    visitorId: "",
     cfg: { title: CONFIG.TREE_TITLE, tree: "classic", scene: "sky-1", topper: "⭐" },
     draft: { tree: "classic", scene: "sky-1", topper: "⭐" },
     tab: "tree",
@@ -683,104 +690,65 @@
     avatar: "🐻"
   };
 
-  function isRemote() {
-    return Boolean(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY);
-  }
+  (function initVisitor() {
+    var id = localStorage.getItem("xmas_visitor_id");
+    if (!id) {
+      id = "v" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem("xmas_visitor_id", id);
+    }
+    state.visitorId = id;
+  })();
 
-  /* =========================================================
-     数据层
-     ========================================================= */
-  function headers(extra) {
-    var h = {
+  function isRemote() { return Boolean(CONFIG.SUPABASE_URL && CONFIG.SUPABASE_ANON_KEY); }
+
+  function sbHeaders() {
+    return {
       apikey: CONFIG.SUPABASE_ANON_KEY,
       Authorization: "Bearer " + CONFIG.SUPABASE_ANON_KEY,
       "Content-Type": "application/json"
     };
-    if (extra) { for (var k in extra) { h[k] = extra[k]; } }
-    return h;
-  }
-
-  function localRows() {
-    try { return JSON.parse(localStorage.getItem("xmas_v2_rows") || "[]"); } catch (e) { return []; }
-  }
-  function saveLocalRows(rows) {
-    localStorage.setItem("xmas_v2_rows", JSON.stringify(rows));
-  }
-  function localCfg() {
-    try { return JSON.parse(localStorage.getItem("xmas_v2_cfg") || "null"); } catch (e) { return null; }
   }
 
   var api = {
-    listPublic: function () {
-      if (!isRemote()) {
-        return Promise.resolve(localRows().filter(function (r) { return r.visibility === "public"; }));
-      }
-      var url = CONFIG.SUPABASE_URL + "/rest/v1/" + CONFIG.TABLE +
-        "?select=id,name,avatar,ornament,message,visibility,created_at" +
-        "&visibility=eq.public&order=created_at.asc";
-      return fetch(url, { headers: headers() }).then(function (r) {
-        if (!r.ok) { throw new Error("读取失败 " + r.status); }
+    rpc: function (fn, body) {
+      return fetch(CONFIG.SUPABASE_URL + "/rest/v1/rpc/" + fn, {
+        method: "POST",
+        headers: sbHeaders(),
+        body: JSON.stringify(body || {})
+      }).then(function (r) {
+        if (!r.ok) { throw new Error("请求失败 " + r.status); }
         return r.json();
       });
     },
 
-    listAll: function (pass) {
-      if (!isRemote()) {
-        if (pass !== CONFIG.LOCAL_OWNER_PASSCODE) { return Promise.resolve({ ok: false }); }
-        return Promise.resolve({ ok: true, rows: localRows() });
-      }
-      return fetch(CONFIG.SUPABASE_URL + "/rest/v1/rpc/owner_messages", {
-        method: "POST", headers: headers(), body: JSON.stringify({ passcode: pass })
-      }).then(function (r) {
-        if (!r.ok) { throw new Error("验证失败 " + r.status); }
-        return r.json();
-      });
+    treePublic: function () { return api.rpc("tree_public", {}); },
+
+    myBlessing: function (vid) { return api.rpc("my_blessing", { visitor: vid }); },
+
+    saveBlessing: function (p) { return api.rpc("save_blessing", p); },
+
+    hideBlessing: function (passcode, id, hidden) {
+      return api.rpc("hide_blessing", { passcode: passcode, p_id: id, p_hidden: hidden });
     },
 
-    add: function (rec) {
-      if (!isRemote()) {
-        var rows = localRows();
-        rows.push({
-          id: "l" + Date.now(), name: rec.name, avatar: rec.avatar,
-          ornament: rec.ornament, message: rec.message,
-          visibility: rec.visibility, created_at: new Date().toISOString()
-        });
-        saveLocalRows(rows);
-        return Promise.resolve(true);
-      }
-      return fetch(CONFIG.SUPABASE_URL + "/rest/v1/" + CONFIG.TABLE, {
-        method: "POST", headers: headers({ Prefer: "return=minimal" }), body: JSON.stringify(rec)
-      }).then(function (r) {
-        if (!r.ok) { throw new Error("提交失败 " + r.status); }
-        return true;
-      });
-    },
+    ownerList: function (passcode) { return api.rpc("owner_messages", { passcode: passcode }); },
 
     getConfig: function () {
-      if (!isRemote()) { return Promise.resolve(localCfg()); }
       return fetch(CONFIG.SUPABASE_URL + "/rest/v1/" + CONFIG.CONFIG_TABLE +
-        "?select=title,tree_style,scene,topper&id=eq.1", { headers: headers() })
+        "?select=title,tree_style,scene,topper&id=eq.1", { headers: sbHeaders() })
         .then(function (r) { return r.ok ? r.json() : []; })
         .then(function (rows) { return rows && rows[0] ? rows[0] : null; });
     },
 
     saveConfig: function (pass, cfg) {
-      if (!isRemote()) {
-        if (pass !== CONFIG.LOCAL_OWNER_PASSCODE) { return Promise.resolve({ ok: false }); }
-        localStorage.setItem("xmas_v2_cfg", JSON.stringify(cfg));
-        return Promise.resolve({ ok: true });
-      }
-      return fetch(CONFIG.SUPABASE_URL + "/rest/v1/rpc/save_tree", {
-        method: "POST", headers: headers(),
-        body: JSON.stringify({
-          passcode: pass, p_title: cfg.title,
-          p_tree: cfg.tree, p_scene: cfg.scene, p_topper: cfg.topper
-        })
-      }).then(function (r) { return r.json(); });
+      return api.rpc("save_tree", {
+        passcode: pass, p_title: cfg.title,
+        p_tree: cfg.tree, p_scene: cfg.scene, p_topper: cfg.topper
+      });
     }
   };
 
-  /* =========================================================
+/* =========================================================
      画树
      ========================================================= */
   function tierPath(t) {
@@ -898,13 +866,24 @@
     }
   }
 
+  
+
   /* =========================================================
-     渲染祝福
+     渲染
      ========================================================= */
   function findOrn(id) {
     for (var i = 0; i < ORN_OPTS.length; i++) { if (ORN_OPTS[i].id === id) { return ORN_OPTS[i]; } }
     return ORN_OPTS[0];
   }
+
+  function fmt(iso) {
+    var d = new Date(iso);
+    if (isNaN(d)) { return ""; }
+    return (d.getMonth() + 1) + "月" + d.getDate() + "日 " +
+      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  }
+
+  function isOwner() { return document.body.classList.contains("owner"); }
 
   function renderTree() {
     var layer = $("#ornaments");
@@ -916,7 +895,9 @@
       var slot = SLOTS[i];
       var btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "orn" + (item.visibility === "private" ? " is-private" : "");
+      btn.className = "orn";
+      if (item.visibility === "private") { btn.classList.add("is-private"); }
+      if (item.hidden) { btn.classList.add("is-hidden"); }
       btn.style.left = (slot[0] / 400 * 100).toFixed(2) + "%";
       btn.style.top = (slot[1] / 620 * 100).toFixed(2) + "%";
       btn.style.animationDelay = Math.min(i * 55, 800) + "ms";
@@ -933,28 +914,72 @@
     });
   }
 
-  function fmt(iso) {
-    var d = new Date(iso);
-    if (isNaN(d)) { return ""; }
-    return (d.getMonth() + 1) + "月" + d.getDate() + "日 " +
-      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  function updateCta() {
+    var b = $("#btnGive");
+    if (isOwner()) { b.textContent = "写给自己"; return; }
+    b.textContent = state.mine ? "修改我的祝福" : ("给" + CONFIG.OWNER_NAME + "挂祝福");
   }
 
   function openView(item) {
+    var orn = findOrn(item.ornament);
     $("#vAvatar").textContent = item.avatar || "🎁";
     $("#vName").textContent = item.name || "匿名朋友";
-    $("#vOrn").textContent = findOrn(item.ornament).emoji + " " + findOrn(item.ornament).name;
-    $("#vMsg").textContent = item.message || "";
+    $("#vOrn").textContent = orn.emoji + " " + orn.name;
     $("#vTime").textContent = fmt(item.created_at);
+
     var chip = $("#vChip");
     if (item.visibility === "private") { chip.textContent = "仅树主可见"; chip.className = "chip priv"; }
     else { chip.textContent = "公开"; chip.className = "chip"; }
+
+    var msgEl = $("#vMsg");
+    if (item.message) {
+      msgEl.textContent = item.message;
+      msgEl.classList.remove("locked");
+    } else {
+      msgEl.textContent = "这封信要等到平安夜 20:00 才能拆开";
+      msgEl.classList.add("locked");
+    }
+
+    var actions = $("#vActions");
+    actions.textContent = "";
+
+    if (isOwner()) {
+      var hb = document.createElement("button");
+      hb.className = "ghost-btn";
+      hb.type = "button";
+      hb.textContent = item.hidden ? "取消隐藏" : "在树上隐藏这条";
+      hb.addEventListener("click", function () { toggleHide(item); });
+      actions.appendChild(hb);
+    }
+
+    if (!isOwner() && state.mine && item.id === state.mine.id) {
+      var eb = document.createElement("button");
+      eb.className = "ghost-btn";
+      eb.type = "button";
+      eb.textContent = "修改我的祝福";
+      eb.addEventListener("click", function () { closeAll(); openAdd(); });
+      actions.appendChild(eb);
+    }
+
     openOv("#ovView");
   }
 
-  function openList(eyebrow, title) {
-    $("#listEyebrow").textContent = eyebrow;
-    $("#listTitle").textContent = title;
+  function toggleHide(item) {
+    if (!state.pass) { toast("先输树主口令"); return; }
+    api.hideBlessing(state.pass, item.id, !item.hidden).then(function (res) {
+      if (res && res.ok) {
+        closeAll();
+        toast(item.hidden ? "已恢复显示" : "已从树上隐藏");
+        loadAll();
+      } else {
+        toast("没成功，口令可能过期了");
+      }
+    }).catch(function () { toast("网络问题"); });
+  }
+
+  function openList() {
+    $("#listEyebrow").textContent = isOwner() ? "祝福信箱（含私密与隐藏）" : "祝福信箱";
+    $("#listTitle").textContent = "树上的心意";
     var body = $("#listBody");
     body.textContent = "";
     if (!state.current.length) {
@@ -974,7 +999,11 @@
       if (item.visibility === "private") {
         var c = document.createElement("span"); c.className = "chip priv"; c.textContent = "仅树主"; t.appendChild(c);
       }
-      var p = document.createElement("p"); p.textContent = item.message || "";
+      if (item.hidden) {
+        var h = document.createElement("span"); h.className = "chip"; h.textContent = "已隐藏"; t.appendChild(h);
+      }
+      var p = document.createElement("p");
+      p.textContent = item.message || "（平安夜 20:00 解锁）";
       b.appendChild(t); b.appendChild(p);
       li.appendChild(a); li.appendChild(b); body.appendChild(li);
     });
@@ -982,7 +1011,7 @@
   }
 
   /* =========================================================
-     面板控制
+     面板
      ========================================================= */
   function openOv(sel) {
     var el = $(sel);
@@ -1001,12 +1030,10 @@
     el.textContent = text;
     el.className = "toast show";
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.className = "toast"; }, 2400);
+    toastTimer = setTimeout(function () { el.className = "toast"; }, 2600);
   }
 
-  /* =========================================================
-     装扮面板
-     ========================================================= */
+  /* -------- 装扮 -------- */
   function dressItems() {
     if (state.tab === "tree") { return TREE_OPTS; }
     if (state.tab === "scene") { return SCENE_OPTS; }
@@ -1060,9 +1087,8 @@
         else if (state.tab === "scene") { state.draft.scene = it.id; }
         else { state.draft.topper = it.id; }
         renderDress();
-        var preview = { tree: state.draft.tree, scene: state.draft.scene, topper: state.draft.topper };
         var old = state.cfg;
-        state.cfg = { title: old.title, tree: preview.tree, scene: preview.scene, topper: preview.topper };
+        state.cfg = { title: old.title, tree: state.draft.tree, scene: state.draft.scene, topper: state.draft.topper };
         paintTree();
       });
 
@@ -1078,23 +1104,16 @@
     openOv("#ovDress");
   }
 
-  async function saveDress() {
+  function saveDress() {
     var cfg = {
       title: state.cfg.title || CONFIG.TREE_TITLE,
       tree: state.draft.tree,
       scene: state.draft.scene,
       topper: state.draft.topper
     };
-    var pass = state.pass;
-    if (!pass) {
-      var input = window.prompt("输入树主口令，才能保存装扮（朋友看的是你保存后的样子）");
-      if (!input) { return; }
-      pass = input.trim();
-    }
-    try {
-      var res = await api.saveConfig(pass, cfg);
+    if (!state.pass) { toast("先输树主口令"); return; }
+    api.saveConfig(state.pass, cfg).then(function (res) {
       if (res && res.ok) {
-        state.pass = pass;
         state.cfg = cfg;
         paintTree();
         closeAll();
@@ -1102,17 +1121,14 @@
       } else {
         toast("口令不对，装扮没保存");
       }
-    } catch (e) {
-      toast("保存失败：" + (e.message || "网络问题"));
-    }
+    }).catch(function () { toast("保存失败"); });
   }
 
   /* =========================================================
      加载
      ========================================================= */
-  async function loadAll() {
-    try {
-      var cfg = await api.getConfig();
+  function loadAll() {
+    var p = api.getConfig().then(function (cfg) {
       if (cfg) {
         state.cfg = {
           title: cfg.title || CONFIG.TREE_TITLE,
@@ -1121,25 +1137,34 @@
           topper: cfg.topper || "⭐"
         };
       }
-    } catch (e) { /* 忽略配置读取失败 */ }
-
-    paintTree();
-
-    try {
+    }).catch(function () {}).then(function () {
+      paintTree();
+      return api.myBlessing(state.visitorId).catch(function () { return null; });
+    }).then(function (mine) {
+      state.mine = mine || null;
       if (state.unlocked && state.pass) {
-        var res = await api.listAll(state.pass);
-        if (res && res.ok) { state.current = res.rows || []; renderTree(); return; }
+        return api.ownerList(state.pass).then(function (res) {
+          if (res && res.ok) { state.current = res.rows || []; }
+          else {
+            state.unlocked = false;
+            state.pass = "";
+            sessionStorage.removeItem("xmas_owner_pass");
+            document.body.classList.remove("owner");
+            return api.treePublic().then(function (rows) { state.current = rows || []; });
+          }
+        });
       }
-      state.current = await api.listPublic();
+      return api.treePublic().then(function (rows) { state.current = rows || []; });
+    }).catch(function (err) {
+      toast("加载失败：" + (err.message || "检查网络"));
+    }).then(function () {
       renderTree();
-    } catch (e) {
-      toast("加载失败：" + (e.message || "检查网络"));
-    }
+      updateCta();
+    });
+
+    return p;
   }
 
-  /* =========================================================
-     初始化
-     ========================================================= */
   function daysLeft() {
     var now = new Date();
     var t = new Date(now.getFullYear(), 11, 24, 20, 0, 0);
@@ -1147,6 +1172,9 @@
     return Math.max(0, Math.ceil((t.getTime() - now.getTime()) / 86400000));
   }
 
+  /* =========================================================
+     表单
+     ========================================================= */
   function renderOrn() {
     var op = $("#ornPicker");
     if (!op) { return; }
@@ -1173,10 +1201,10 @@
     });
   }
 
-  function buildPickers() {
-    renderOrn();
-
+  function renderAvatars() {
     var ap = $("#avatarPicker");
+    if (!ap) { return; }
+    ap.textContent = "";
     AVATARS.forEach(function (e) {
       var b = document.createElement("button");
       b.type = "button";
@@ -1184,22 +1212,118 @@
       b.textContent = e;
       b.addEventListener("click", function () {
         state.avatar = e;
-        $$(".emo", ap).forEach(function (x) { x.classList.remove("on"); });
-        b.classList.add("on");
+        renderAvatars();
       });
       ap.appendChild(b);
     });
   }
 
+  function openAdd() {
+    var m = state.mine;
+    document.getElementById("addTitle").textContent = m ? "修改我的祝福" : "挂一个祝福";
+    $("#btnSubmit").textContent = m ? "保存修改" : "把祝福挂上去";
+
+    state.orn = m ? m.ornament : "letter";
+    state.ornTab = ORN_SETS.normal.indexOf(state.orn) >= 0 ? "normal" : "pro";
+    state.avatar = m ? m.avatar : "🐻";
+
+    $("#fName").value = m ? m.name : (localStorage.getItem("xmas_name") || "");
+    $("#fMsg").value = m ? m.message : "";
+    $("#cnt").textContent = String($("#fMsg").value.length);
+    $("#cbPrivate").checked = m ? m.visibility === "private" : false;
+    $("#cbAgree").checked = false;
+
+    $$(".otab").forEach(function (t) { t.classList.toggle("on", t.dataset.otab === state.ornTab); });
+    renderOrn();
+    renderAvatars();
+    openOv("#ovAdd");
+  }
+
+  function submitBlessing(e) {
+    e.preventDefault();
+    var name = $("#fName").value.trim();
+    var msg = $("#fMsg").value.trim();
+    if (!name) { toast("先写一下怎么称呼你"); return; }
+    if (!msg) { toast("还差一句想说的话"); return; }
+    if (!$("#cbAgree").checked) { toast("先勾选同意协议"); return; }
+
+    var btn = $("#btnSubmit");
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "正在保存…";
+
+    api.saveBlessing({
+      visitor: state.visitorId,
+      p_id: state.mine ? state.mine.id : null,
+      p_name: name.slice(0, 12),
+      p_avatar: state.avatar,
+      p_ornament: state.orn,
+      p_message: msg.slice(0, 1000),
+      p_visibility: $("#cbPrivate").checked ? "private" : "public"
+    }).then(function (res) {
+      if (res && res.ok) {
+        localStorage.setItem("xmas_name", name);
+        closeAll();
+        toast(state.mine ? "改好了，平安夜见" : "挂好啦，平安夜见");
+        return loadAll();
+      }
+      if (res && res.error === "exists") {
+        toast("你已经挂过一条了，可以修改它");
+        return loadAll();
+      }
+      toast("没挂上：" + ((res && res.error) || "再试一次"));
+    }).catch(function (err) {
+      toast("没挂上：" + (err.message || "网络问题"));
+    }).then(function () {
+      btn.disabled = false;
+      btn.textContent = old;
+    });
+  }
+
+  function submitOwner(e) {
+    e.preventDefault();
+    var pass = $("#ownerPass").value.trim();
+    if (!pass) { return; }
+    var btn = $("#btnOwnerGo");
+    var old = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "验证中…";
+
+    api.ownerList(pass).then(function (res) {
+      if (res && res.ok) {
+        state.unlocked = true;
+        state.pass = pass;
+        sessionStorage.setItem("xmas_owner_pass", pass);
+        document.body.classList.add("owner");
+        state.current = res.rows || [];
+        closeAll();
+        renderTree();
+        updateCta();
+        toast("已进入树主视角");
+      } else {
+        toast("口令不对");
+      }
+    }).catch(function () { toast("验证失败，稍后再试"); })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = old;
+      });
+  }
+
+  /* =========================================================
+     事件
+     ========================================================= */
   function shareLink() {
     var url = location.href.split("#")[0];
     if (navigator.share) {
-      navigator.share({ title: state.cfg.title, text: "来我的圣诞树上挂个祝福吧", url: url }).catch(function () {});
+      navigator.share({ title: CONFIG.TREE_TITLE, text: "来我的圣诞树上挂个祝福吧", url: url }).catch(function () {});
       return;
     }
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(url).then(function () { toast("链接已复制，发给朋友吧"); },
-        function () { toast(url); });
+      navigator.clipboard.writeText(url).then(
+        function () { toast("链接已复制"); },
+        function () { toast(url); }
+      );
       return;
     }
     toast(url);
@@ -1207,15 +1331,13 @@
 
   function bind() {
     $("#btnOwnerEntry").addEventListener("click", function () { openOv("#ovOwner"); });
-    $("#btnDress").addEventListener("click", openDress);
-    $("#btnShot").addEventListener("click", function () { toast("用手机长按屏幕截图保存这棵树"); });
-    $("#btnInbox").addEventListener("click", function () {
-      openList("祝福信箱", "树上的心意");
-    });
     $("#btnMine").addEventListener("click", function () { openOv("#ovOwner"); });
-    $("#btnMusic").addEventListener("click", function () { toast("音乐还没接上，先听雪落的声音"); });
-    $("#btnWrite").addEventListener("click", function () { openAdd(true); });
-    $("#btnGive").addEventListener("click", function () { openAdd(document.body.classList.contains("owner")); });
+    $("#btnDress").addEventListener("click", openDress);
+    $("#btnShot").addEventListener("click", function () { toast("长按屏幕截图保存这棵树"); });
+    $("#btnInbox").addEventListener("click", function () { openList(); });
+    $("#btnMusic").addEventListener("click", function () { toast("音乐还没接上～"); });
+    $("#btnWrite").addEventListener("click", function () { openAdd(); });
+    $("#btnGive").addEventListener("click", function () { openAdd(); });
     $("#btnInvite").addEventListener("click", shareLink);
     $("#btnInvite2").addEventListener("click", shareLink);
 
@@ -1224,44 +1346,6 @@
         state.tab = t.dataset.tab;
         $$(".tab").forEach(function (x) { x.classList.toggle("on", x === t); });
         renderDress();
-      });
-    });
-
-    $("#btnDressSave").addEventListener("click", saveDress);
-
-    $$("[data-close]").forEach(function (b) { b.addEventListener("click", closeAll); });
-    $$(".overlay").forEach(function (ov) {
-      ov.addEventListener("click", function (e) { if (e.target === ov) { closeAll(); } });
-    });
-    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeAll(); } });
-
-    $("#addForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var name = $("#fName").value.trim();
-      var msg = $("#fMsg").value.trim();
-      if (!name) { toast("先写一下怎么称呼你"); return; }
-      if (!msg) { toast("还差一句想说的话"); return; }
-      if (!$("#cbAgree").checked) { toast("先勾选同意协议"); return; }
-      var vis = $("#cbPrivate").checked ? "private" : "public";
-      var btn = $("#btnSubmit");
-      btn.disabled = true;
-      btn.textContent = "正在挂…";
-      api.add({
-        name: name.slice(0, 12),
-        avatar: state.avatar,
-        ornament: state.orn,
-        message: msg.slice(0, 1000),
-        visibility: vis
-      }).then(function () {
-        localStorage.setItem("xmas_name", name);
-        closeAll();
-        toast(vis === "private" ? "挂好了，这句话只有树主看得到" : "挂好啦，平安夜一起拆开");
-        return loadAll();
-      }).catch(function (err) {
-        toast("没挂上：" + (err.message || "网络问题"));
-      }).then(function () {
-        btn.disabled = false;
-        btn.textContent = "把祝福挂上去";
       });
     });
 
@@ -1283,44 +1367,15 @@
       $("#cnt").textContent = String(this.value.length);
     });
 
-    $("#ownerForm").addEventListener("submit", function (e) {
-      e.preventDefault();
-      var pass = $("#ownerPass").value.trim();
-      if (!pass) { return; }
-      var btn = $("#btnOwnerGo");
-      btn.disabled = true;
-      btn.textContent = "验证中…";
-      api.listAll(pass).then(function (res) {
-        if (res && res.ok) {
-          state.unlocked = true;
-          state.pass = pass;
-          sessionStorage.setItem("xmas_owner_pass", pass);
-          document.body.classList.add("owner");
-          $("#btnGive").textContent = "写给自己";
-          state.current = res.rows || [];
-          closeAll();
-          renderTree();
-          toast("已解锁，带锁的装饰只有你看得到");
-        } else {
-          toast("口令不对");
-        }
-      }).catch(function (err) {
-        toast("验证失败：" + (err.message || "稍后再试"));
-      }).then(function () {
-        btn.disabled = false;
-        btn.textContent = "进入";
-      });
-    });
-  }
+    $("#btnDressSave").addEventListener("click", saveDress);
+    $("#addForm").addEventListener("submit", submitBlessing);
+    $("#ownerForm").addEventListener("submit", submitOwner);
 
-  function openAdd(privateDefault) {
-    $("#fMsg").value = "";
-    $("#cnt").textContent = "0";
-    $("#cbPrivate").checked = Boolean(privateDefault);
-    $("#cbAgree").checked = false;
-    var saved = localStorage.getItem("xmas_name");
-    if (saved) { $("#fName").value = saved; }
-    openOv("#ovAdd");
+    $$("[data-close]").forEach(function (b) { b.addEventListener("click", closeAll); });
+    $$(".overlay").forEach(function (ov) {
+      ov.addEventListener("click", function (e) { if (e.target === ov) { closeAll(); } });
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") { closeAll(); } });
   }
 
   function init() {
@@ -1330,22 +1385,20 @@
       state.unlocked = true;
       document.body.classList.add("owner");
     }
+
     buildTree();
     makeStars();
     makeSnow();
-    buildPickers();
     bind();
 
-    $("#btnGive").textContent = document.body.classList.contains("owner") ? "写给自己" : "给好友挂祝福";
-
-    var d = daysLeft();
-    $("#countdown").textContent = CONFIG.REVEAL_TEXT + " · 还有 " + d + " 天";
-
+    $("#countdown").textContent = CONFIG.REVEAL_TEXT + " · 还有 " + daysLeft() + " 天";
+    updateCta();
     loadAll();
   }
 
   init();
 })();
+
 </script>
 </body>
 </html>
